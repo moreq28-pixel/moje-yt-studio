@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YT Studio Master - Lokalna Naprawa</title>
+    <style>
+        :root { --bg: #0d0d0d; --card: #1a1a1a; --accent: #ff0000; --text: #eee; }
+        body { font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        .container { width: 100%; max-width: 800px; background: var(--card); padding: 20px; border-radius: 15px; border: 1px solid #333; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        .video-box { position: relative; padding-bottom: 56.25%; height: 0; background: #000; border-radius: 10px; overflow: hidden; margin-bottom: 20px; border: 1px solid #222; }
+        #player { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+        .controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+        input[type="text"] { flex: 1; padding: 12px; border-radius: 8px; border: 1px solid #444; background: #000; color: #fff; outline: none; min-width: 200px; }
+        button { padding: 10px 16px; border-radius: 8px; border: none; cursor: pointer; font-weight: bold; background: #333; color: #fff; transition: 0.2s; }
+        .btn-add { background: var(--accent); }
+        .btn-add:hover { background: #cc0000; }
+        .playlist { background: #111; border-radius: 12px; padding: 15px; border: 1px solid #222; }
+        .item { background: #222; padding: 12px; margin-bottom: 8px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; border-left: 4px solid transparent; cursor: pointer; }
+        .item.active { border-left-color: var(--accent); background: #2a2222; }
+        .item-info b { display: block; font-size: 14px; margin-bottom: 4px; }
+        .trim-ui { font-size: 11px; color: #888; display: flex; gap: 8px; align-items: center; }
+        .trim-ui input { width: 50px; background: #000; border: 1px solid #444; color: #0f0; text-align: center; border-radius: 4px; }
+        #status { font-size: 11px; color: #666; margin-top: 10px; text-align: center; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="video-box">
+        <div id="player"></div>
+    </div>
+    
+    <div class="controls">
+        <input type="text" id="urlInput" placeholder="Wklej link YouTube...">
+        <button class="btn-add" onclick="window.addItem()">DODAJ</button>
+        <button id="loopBtn" onclick="window.toggleLoop()">LOOP: OFF</button>
+        <button onclick="window.doExport()">EKSPORT</button>
+        <button onclick="document.getElementById('impFile').click()">IMPORT</button>
+        <input type="file" id="impFile" style="display:none" onchange="window.doImport(event)">
+    </div>
+
+    <div class="playlist">
+        <input type="text" id="pTitle" style="background:none; border:none; border-bottom:1px solid #333; color:var(--accent); font-size:22px; width:100%; margin-bottom:15px; outline:none; font-weight:bold;" placeholder="Nazwa Twojej listy...">
+        <div id="list"></div>
+    </div>
+    <div id="status">Inicjalizacja API YouTube...</div>
+</div>
+
+<script>
+    // Konfiguracja Globalna
+    window.playlist = [];
+    window.currentIndex = -1;
+    window.isLooping = false;
+    window.player = null;
+
+    // Ładowanie API z poprawką Origin
+    var tag = document.createElement('script');
+    tag.src = "https://www.youtube.com/iframe_api";
+    var firstScriptTag = document.getElementsByTagName('script')[0];
+    firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+
+    window.onYouTubeIframeAPIReady = function() {
+        window.player = new YT.Player('player', {
+            height: '100%',
+            width: '100%',
+            playerVars: {
+                'autoplay': 1,
+                'playsinline': 1,
+                'rel': 0,
+                'enablejsapi': 1,
+                'origin': window.location.origin || '*' // Kluczowa poprawka dla plików lokalnych
+            },
+            events: {
+                'onReady': function() { document.getElementById('status').innerText = "System Gotowy"; },
+                'onStateChange': window.handleStateChange
+            }
+        });
+    };
+
+    window.handleStateChange = function(e) {
+        if (e.data === YT.PlayerState.PLAYING) { window.fetchTitle(); }
+        if (e.data === YT.PlayerState.ENDED) { window.isLooping ? window.play(window.currentIndex) : window.playNext(); }
+    };
+
+    window.addItem = function() {
+        const input = document.getElementById('urlInput');
+        const id = input.value.match(/(?:youtu\.be\/|youtube\.com.*v=)([\w\-]{11})/)?.[1] || (input.value.length === 11 ? input.value : null);
+        
+        if (id) {
+            window.playlist.push({ id: id, title: "Utwór " + (window.playlist.length + 1), start: 0, end: 0 });
+            window.render();
+            if (window.currentIndex === -1) window.play(0);
+            input.value = "";
+        } else {
+            alert("Wklej poprawny link YouTube!");
+        }
+    };
+
+    window.render = function() {
+        const container = document.getElementById('list');
+        container.innerHTML = window.playlist.length === 0 ? '<p style="text-align:center; color:#444">Lista jest pusta</p>' : "";
+        window.playlist.forEach((item, i) => {
+            const div = document.createElement('div');
+            div.className = "item" + (i === window.currentIndex ? " active" : "");
+            div.onclick = () => window.play(i);
+            div.innerHTML = `
+                <div class="item-info">
+                    <b>${item.title}</b>
+                    <div class="trim-ui">
+                        S: <input type="number" value="${item.start}" onchange="window.playlist[${i}].start=this.value; event.stopPropagation();">
+                        E: <input type="number" value="${item.end}" onchange="window.playlist[${i}].end=this.value; event.stopPropagation();">
+                        <button style="padding:2px 5px; font-size:9px;" onclick="event.stopPropagation(); window.cap(${i})">⏱ USTAW KONIEC</button>
+                    </div>
+                </div>
+                <button style="background:none; color:#555; font-size:16px" onclick="event.stopPropagation(); window.playlist.splice(${i},1); window.render();">✕</button>`;
+            container.appendChild(div);
+        });
+    };
+
+    window.play = function(i) {
+        window.currentIndex = i;
+        const video = window.playlist[i];
+        if (window.player && window.player.loadVideoById) {
+            window.player.loadVideoById({
+                videoId: video.id,
+                startSeconds: parseFloat(video.start) || 0
+            });
+            window.render();
+        }
+    };
+
+    window.playNext = function() { if (window.currentIndex < window.playlist.length - 1) window.play(window.currentIndex + 1); };
+
+    window.fetchTitle = function() {
+        if (window.player && window.player.getVideoData && window.currentIndex !== -1) {
+            const data = window.player.getVideoData();
+            if (data.title && window.playlist[window.currentIndex].title.includes("Utwór")) {
+                window.playlist[window.currentIndex].title = data.title;
+                window.render();
+            }
+        }
+    };
+
+    window.cap = function(i) {
+        if (window.player && window.currentIndex === i) {
+            window.playlist[i].end = Math.floor(window.player.getCurrentTime());
+            window.render();
+        }
+    };
+
+    window.toggleLoop = function() {
+        window.isLooping = !window.isLooping;
+        const btn = document.getElementById('loopBtn');
+        btn.innerText = "LOOP: " + (window.isLooping ? "ON" : "OFF");
+        btn.style.background = window.isLooping ? "#2e7d32" : "#333";
+    };
+
+    window.doExport = function() {
+        const data = { title: document.getElementById('pTitle').value, list: window.playlist };
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], {type:"application/json"}));
+        a.download = "moja_lista.json";
+        a.click();
+    };
+
+    window.doImport = function(e) {
+        const fr = new FileReader();
+        fr.onload = (ev) => {
+            const data = JSON.parse(ev.target.result);
+            window.playlist = data.list || [];
+            document.getElementById('pTitle').value = data.title || "";
+            window.render();
+            if (window.playlist.length) window.play(0);
+        };
+        fr.readAsText(e.target.files[0]);
+    };
+
+    setInterval(() => {
+        if (window.player && window.player.getPlayerState?.() === 1 && window.currentIndex !== -1) {
+            const item = window.playlist[window.currentIndex];
+            if (item.end > 0 && window.player.getCurrentTime() >= item.end) {
+                window.isLooping ? window.player.seekTo(item.start) : window.playNext();
+            }
+        }
+    }, 1000);
+</script>
+</body>
+</html>
